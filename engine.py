@@ -14,7 +14,7 @@ def check_high_impact_news(ticker, market_type):
     if market_type == "VN":
         return "Luu y lich dao han phai sinh VN30 (Thu 5 tuan thu 3 hang thang)."
     try:
-        url = "https://faireconomy.media"
+        url = "https://faireconomy.media" + "ff_calendar_thisweek.xml"
         resp = requests.get(url, timeout=5)
         root = ET.fromstring(resp.content)
         today_str = datetime.utcnow().strftime("%m-%d-%Y")
