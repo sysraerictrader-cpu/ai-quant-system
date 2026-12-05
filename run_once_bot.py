@@ -15,7 +15,6 @@ CHAT_ID = os.environ.get("CHAT_ID")
 CAPITAL_VN = 100_000_000
 CAPITAL_USD = 10_000
 BASE_RISK_PCT = 1.5
-
 WATCHLIST = [
     ("FPT", "VN"),
     ("VCB", "VN"),
@@ -23,9 +22,8 @@ WATCHLIST = [
     ("EURUSD=X", "FOREX"),
     ("GC=F", "FOREX")
 ]
-
 def send_telegram_message(text):
-    url = "https://telegram.org" + str(TELEGRAM_TOKEN) + "/sendMessage"
+    url = "https://telegram.org" + "bot" + str(TELEGRAM_TOKEN) + "/sendMessage"
     for i in range(0, len(text), 4000):
         payload = {"chat_id": CHAT_ID, "text": text[i:i+4000]}
         requests.post(url, json=payload)
