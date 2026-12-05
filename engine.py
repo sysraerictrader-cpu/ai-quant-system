@@ -5,11 +5,9 @@ from datetime import datetime
 import yfinance as yf
 import pandas as pd
 import numpy as np
-from openai import OpenAI
-
-OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
-client = OpenAI(api_key=OPENAI_API_KEY)
-
+from google import genai
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+client = genai.Client(api_key=GEMINI_API_KEY)
 def check_high_impact_news(ticker, market_type):
     if market_type == "VN":
         return "Luu y lich dao han phai sinh VN30 (Thu 5 tuan thu 3 hang thang)."
@@ -345,9 +343,8 @@ def generate_report_text(ticker, market_type, top5_df, df, fundamentals, market_
     2. Chien luoc Top 1 & Lap luan cong thuc.
     3. Ly do loai cac phuong an con lai.
     """
-    res = client.chat.completions.create(
-        model="gpt-4o",
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.3
+    res = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=prompt
     )
-    return res.choices.pop().message.content
+    return res.text
