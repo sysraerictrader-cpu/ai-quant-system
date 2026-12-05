@@ -183,16 +183,12 @@ def run_realistic_backtest(df, condition_series, rr_ratio, fee_pct, atr_mult=1.5
     net_e = (win_rate * rr_ratio) - (loss_rate * 1.0) - fee_in_r
     return win_rate, loss_rate, net_e, total
 def fetch_and_analyze(ticker, market_type="US", open_tickers=None, atr_mult=1.5):
-    if market_type == "VN":
-        from vnstock import Vnstock
-        stock = Vnstock().stock(symbol=ticker, source='VCI')
-        df = stock.quote.history(start='2022-01-01', end=datetime.now().strftime('%Y-%m-%d'))
-        df.rename(columns={'open': 'Open', 'high': 'High', 'low': 'Low', 'close': 'Close', 'volume': 'Volume'}, inplace=True)
-        fee_pct = 0.0025
-    else:
-        df = yf.download(ticker, period="3y", interval="1d", progress=False)
-        if isinstance(df.columns, pd.MultiIndex):
-            df.columns = df.columns.get_level_values(0)
+    yf_ticker = f"{ticker}.VN" if (market_type == "VN" and not ticker.endswith(".VN")) else ticker
+    fee_pct = 0.0025 if market_type == "VN" else 0.0005
+
+    df = yf.download(yf_ticker, period="3y", interval="1d", progress=False)
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
         fee_pct = 0.0005
 
     df = df.dropna()
