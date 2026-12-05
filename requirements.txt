@@ -1,7 +1,7 @@
 yfinance
 pandas
 numpy
-google-genai
+google-genai>=1.0.0
 streamlit
 requests
 tabulate
