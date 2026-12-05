@@ -1,5 +1,4 @@
 yfinance
-vnstock3
 pandas
 numpy
 openai
