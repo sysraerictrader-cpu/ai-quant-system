@@ -1,0 +1,10 @@
+yfinance
+vnstock
+pandas
+numpy
+openai
+streamlit
+requests
+tabulate
+gspread
+google-auth
