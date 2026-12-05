@@ -65,16 +65,11 @@ def auto_close_open_trades():
                 continue
 
             try:
-                if market == "VN":
-                    from vnstock import Vnstock
-                    stock = Vnstock().stock(symbol=ticker, source='VCI')
-                    df = stock.quote.history(start=date_str, end=datetime.now().strftime("%Y-%m-%d"))
-                    highs, lows = df['high'].tolist(), df['low'].tolist()
-                else:
-                    df = yf.download(ticker, start=date_str, interval="1d", progress=False)
-                    if isinstance(df.columns, pd.MultiIndex):
-                        df.columns = df.columns.get_level_values(0)
-                    highs, lows = df['High'].tolist(), df['Low'].tolist()
+                yf_ticker = f"{ticker}.VN" if (market == "VN" and not ticker.endswith(".VN")) else ticker
+                df = yf.download(yf_ticker, start=date_str, interval="1d", progress=False)
+                if isinstance(df.columns, pd.MultiIndex):
+                    df.columns = df.columns.get_level_values(0)
+                highs, lows = df['High'].tolist(), df['Low'].tolist()
 
                 outcome = None
                 for h, l in zip(highs, lows):
