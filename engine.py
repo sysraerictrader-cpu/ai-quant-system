@@ -344,7 +344,7 @@ def generate_report_text(ticker, market_type, top5_df, df, fundamentals, market_
     3. Ly do loai cac phuong an con lai.
     """
     res = client.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=prompt
     )
     return res.text
