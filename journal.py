@@ -14,9 +14,9 @@ def _get_workbook():
         return None
     creds_dict = json.loads(creds_json)
     scopes = [
-        "https://" + "https://googleapis.com",
-        "https://" + "https://googleapis.com"
-    ]
+    "https://googleapis.com" + "spreadsheets",
+    "https://googleapis.com" + "drive"
+]
     creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
     client = gspread.authorize(creds)
     return client.open(SHEET_NAME)
