@@ -23,7 +23,7 @@ WATCHLIST = [
     ("GC=F", "FOREX")
 ]
 def send_telegram_message(text):
-    url = "https://telegram.org" + "bot" + str(TELEGRAM_TOKEN) + "/sendMessage"
+    url = "https://api.telegram.org" + "/bot" + str(TELEGRAM_TOKEN) + "/sendMessage"
     for i in range(0, len(text), 4000):
         payload = {"chat_id": CHAT_ID, "text": text[i:i+4000]}
         requests.post(url, json=payload)
