@@ -184,21 +184,42 @@ def _fetch_vn_fallback(ticker):
     import time
     end_ts = int(time.time())
     start_ts = end_ts - (3 * 365 * 86400)
-    base_url = "https://vndirect.com.vn" + "/dchart/history?resolution=D&symbol="
-    url = f"{base_url}{ticker}&from={start_ts}&to={end_ts}"
     headers = {"User-Agent": "Mozilla/5.0"}
-    resp = requests.get(url, headers=headers, timeout=10).json()
-    if resp.get("s") != "ok":
-        return pd.DataFrame()
-    df = pd.DataFrame({
-        "Open": [x * 1000 for x in resp["o"]],
-        "High": [x * 1000 for x in resp["h"]],
-        "Low": [x * 1000 for x in resp["l"]],
-        "Close": [x * 1000 for x in resp["c"]],
-        "Volume": resp["v"]
-    }, index=pd.to_datetime(resp["t"], unit="s"))
-    return df
 
+    # Nguon 1: TCBS (Rat on dinh tren may chu quoc te Streamlit)
+    try:
+        tcbs_host = "https://" + "apipubaws." + "tcbs.com.vn"
+        tcbs_url = f"{tcbs_host}/stock-insight/v1/stock/bars-long-term?ticker={ticker}&type=stock&resolution=D&from={start_ts}&to={end_ts}"
+        r1 = requests.get(tcbs_url, headers=headers, timeout=10).json()
+        data = r1.get("data", [])
+        if data:
+            df = pd.DataFrame(data)
+            df.rename(columns={
+                "open": "Open", "high": "High", "low": "Low",
+                "close": "Close", "volume": "Volume"
+            }, inplace=True)
+            df.index = pd.to_datetime(df["tradingDate"])
+            return df[["Open", "High", "Low", "Close", "Volume"]].astype(float)
+    except Exception:
+        pass
+
+    # Nguon 2: VNDirect (Du phong)
+    try:
+        vnd_host = "https://" + "dchart-api." + "vndirect.com.vn"
+        vnd_url = f"{vnd_host}/dchart/history?resolution=D&symbol={ticker}&from={start_ts}&to={end_ts}"
+        r2 = requests.get(vnd_url, headers=headers, timeout=10).json()
+        if r2.get("s") == "ok":
+            return pd.DataFrame({
+                "Open": [x * 1000 for x in r2["o"]],
+                "High": [x * 1000 for x in r2["h"]],
+                "Low": [x * 1000 for x in r2["l"]],
+                "Close": [x * 1000 for x in r2["c"]],
+                "Volume": r2["v"]
+            }, index=pd.to_datetime(r2["t"], unit="s"))
+    except Exception:
+        pass
+
+    return pd.DataFrame()
 def fetch_and_analyze(ticker, market_type="US", open_tickers=None, atr_mult=1.5):
     clean_ticker = ticker.replace(".VN", "").strip().upper()
     yf_ticker = f"{clean_ticker}.VN" if market_type == "VN" else ticker
