@@ -180,14 +180,40 @@ def run_realistic_backtest(df, condition_series, rr_ratio, fee_pct, atr_mult=1.5
     fee_in_r = (fee_pct / avg_sl_pct) if avg_sl_pct > 0 else 0.05
     net_e = (win_rate * rr_ratio) - (loss_rate * 1.0) - fee_in_r
     return win_rate, loss_rate, net_e, total
+def _fetch_vn_fallback(ticker):
+    import time
+    end_ts = int(time.time())
+    start_ts = end_ts - (3 * 365 * 86400)
+    base_url = "https://vndirect.com.vn" + "/dchart/history?resolution=D&symbol="
+    url = f"{base_url}{ticker}&from={start_ts}&to={end_ts}"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    resp = requests.get(url, headers=headers, timeout=10).json()
+    if resp.get("s") != "ok":
+        return pd.DataFrame()
+    df = pd.DataFrame({
+        "Open": [x * 1000 for x in resp["o"]],
+        "High": [x * 1000 for x in resp["h"]],
+        "Low": [x * 1000 for x in resp["l"]],
+        "Close": [x * 1000 for x in resp["c"]],
+        "Volume": resp["v"]
+    }, index=pd.to_datetime(resp["t"], unit="s"))
+    return df
+
 def fetch_and_analyze(ticker, market_type="US", open_tickers=None, atr_mult=1.5):
-    yf_ticker = f"{ticker}.VN" if (market_type == "VN" and not ticker.endswith(".VN")) else ticker
+    clean_ticker = ticker.replace(".VN", "").strip().upper()
+    yf_ticker = f"{clean_ticker}.VN" if market_type == "VN" else ticker
     fee_pct = 0.0025 if market_type == "VN" else 0.0005
 
     df = yf.download(yf_ticker, period="3y", interval="1d", progress=False)
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
-        fee_pct = 0.0005
+
+    if df.empty and market_type == "VN":
+        df = _fetch_vn_fallback(clean_ticker)
+
+    if df.empty:
+        raise ValueError(f"Khong tim thay du lieu giao dich cho ma {ticker}.")
+
 
     df = df.dropna()
     df.name = ticker
