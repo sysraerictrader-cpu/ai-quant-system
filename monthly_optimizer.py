@@ -5,7 +5,7 @@ import gspread
 import pandas as pd
 from google.oauth2.service_account import Credentials
 
-SHEET_NAME = "Nhat_Ky_Dau_Tu_AI"
+SHEET_NAME = "Nhat_Ky_Dau_Tu"
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN")
 CHAT_ID = os.environ.get("CHAT_ID")
 
