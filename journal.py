@@ -6,7 +6,7 @@ import pandas as pd
 import gspread
 from google.oauth2.service_account import Credentials
 
-SHEET_NAME = "Nhat_Ky_Dau_Tu_AI"
+SHEET_NAME = "Nhat_Ky_Dau_Tu"
 
 def _get_workbook():
     creds_json = os.environ.get("GOOGLE_CREDENTIALS_JSON")
