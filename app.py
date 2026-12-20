@@ -2,8 +2,8 @@ import streamlit as st
 import plotly.graph_objects as go
 from engine import fetch_and_analyze, calculate_position_size, generate_report_text
 
-st.set_page_config(page_title="Hệ Thống Phân Tích Định Lượng AI", layout="wide")
-st.title("📊 HỆ THỐNG PHÂN TÍCH ĐỊNH LƯỢNG & QUẢN TRỊ RỦI RO AI")
+st.set_page_config(page_title="Hệ Thống Phân Tích Định Lượng SYSRAERIC", layout="wide")
+st.title("📊 HỆ THỐNG PHÂN TÍCH ĐỊNH LƯỢNG & QUẢN TRỊ RỦI RO SYSRAERIC")
 
 # --- THANH BÊN (SIDEBAR) CẤU HÌNH NHANH ---
 with st.sidebar:
@@ -18,7 +18,6 @@ with st.sidebar:
         }[x]
     )
 
-    # Tự động đổi giao diện nhập mã theo từng thị trường cho dễ thao tác
     if market_type == "FOREX":
         quick_assets = {
             "🥇 Vàng Thế Giới (GC=F)": "GC=F",
@@ -53,13 +52,12 @@ with st.sidebar:
     open_tickers = [x.strip().upper() for x in open_pos_raw.split(",") if x.strip()]
 
     run_btn = st.button("🚀 CHẠY PHÂN TÍCH NGAY", type="primary", use_container_width=True)
-
 # --- LƯU TRỮ TRẠNG THÁI ĐỂ KHÔNG BỊ MẤT DỮ LIỆU KHI BẤM NÚT ---
 if "analysis_result" not in st.session_state:
     st.session_state.analysis_result = None
 
 if run_btn and ticker:
-    with st.spinner(f"Đang tải dữ liệu thực tế & kiểm thử chiến lược cho {ticker}..."):
+    with st.spinner(f"SYSRAERIC đang tải dữ liệu thực tế & kiểm thử chiến lược cho {ticker}..."):
         try:
             top5_df, df, fundamentals, market_meta = fetch_and_analyze(
                 ticker=ticker,
@@ -107,7 +105,7 @@ if st.session_state.analysis_result:
     c2.info(f"**Dòng tiền lớn:** {meta['flow_text']}")
     c3.warning(f"**Tin tức & Tương quan:** {meta['news_alert']}")
 
-    # 2. Định giá & Tài chính cơ bản theo từng nhóm ngành (Chỉ hiện cho Cổ phiếu)
+    # 2. Định giá & Tài chính cơ bản theo từng nhóm ngành
     if fund and "metrics" in fund:
         st.divider()
         st.subheader(f"🏢 ĐỊNH GIÁ & TÀI CHÍNH CƠ BẢN: {tk} ({fund.get('sector', '')})")
@@ -151,7 +149,9 @@ if st.session_state.analysis_result:
     st.subheader("🏆 TOP 5 CHIẾN LƯỢC TƯƠNG THÍCH NHẤT (ĐÃ TRỪ PHÍ)")
     st.dataframe(res["top5_df"], use_container_width=True, hide_index=True)
 
-    # 6. Báo cáo nhận định từ AI
+    # 6. Báo cáo nhận định mang thương hiệu SYSRAERIC
     st.divider()
-    st.subheader("🤖 BÁO CÁO PHÂN TÍCH TỪ GIÁM ĐỐC RỦI RO AI")
+    st.subheader("🤖 BÁO CÁO PHÂN TÍCH TỪ GIÁM ĐỐC RỦI RO SYSRAERIC")
     st.markdown(res["ai_report"])
+
+
