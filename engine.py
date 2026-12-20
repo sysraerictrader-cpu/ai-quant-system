@@ -11,7 +11,6 @@ from google import genai
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 client = genai.Client(api_key=GEMINI_API_KEY)
 
-
 def check_high_impact_news(ticker, market_type):
     if market_type == "VN":
         return "Lưu ý lịch đáo hạn phái sinh VN30 (Thứ 5 tuần thứ 3 hàng tháng)."
@@ -41,7 +40,6 @@ def check_high_impact_news(ticker, market_type):
         return "Không có tin vĩ mô đỏ (High Impact) trong ngày."
     except Exception:
         return "Không tải được lịch tin tức vĩ mô."
-
 
 def check_correlation_penalty(df_target, open_tickers, market_type):
     if not open_tickers or market_type == "VN":
@@ -134,7 +132,7 @@ def get_fundamental_data(ticker, market_type):
             except Exception:
                 pass
 
-        peg_val = round(pe / eps_g, 2) if (pe and eps_g and eps_g > 0) else None
+        peg_val = round(pe / eps_g, 2) if (pe and pe > 0 and eps_g and eps_g > 0) else None
 
         if sector == "Ngân hàng":
             metrics = [
@@ -168,9 +166,9 @@ def get_fundamental_data(ticker, market_type):
         return {
             "sector": sector,
             "metrics": metrics,
-            "PE": pe or 15.0,
-            "ROE": roe or 15.0,
-            "PEG": peg_val or 1.2,
+            "PE": pe if (pe and pe > 0) else 15.0,
+            "ROE": roe if (roe and roe > 0) else 15.0,
+            "PEG": peg_val or 1.5,
             "Positive_Cashflow": True
         }
 
@@ -181,7 +179,7 @@ def get_fundamental_data(ticker, market_type):
             roe = round(info.get('returnOnEquity') * 100, 1) if info.get('returnOnEquity') else None
             eps_g = round(info.get('earningsGrowth') * 100, 1) if info.get('earningsGrowth') else None
             ocf = info.get('operatingCashflow')
-            peg_val = round(pe / eps_g, 2) if (pe and eps_g and eps_g > 0) else None
+            peg_val = round(pe / eps_g, 2) if (pe and pe > 0 and eps_g and eps_g > 0) else None
             sector_us = info.get('sector', 'Cổ phiếu Mỹ')
 
             metrics = [
@@ -193,9 +191,9 @@ def get_fundamental_data(ticker, market_type):
             return {
                 "sector": sector_us,
                 "metrics": metrics,
-                "PE": pe or 15.0,
-                "ROE": roe or 15.0,
-                "PEG": peg_val or 1.2,
+                "PE": pe if (pe and pe > 0) else 15.0,
+                "ROE": roe if (roe and roe > 0) else 15.0,
+                "PEG": peg_val or 1.5,
                 "Positive_Cashflow": (ocf > 0) if ocf is not None else True
             }
         except Exception:
@@ -207,7 +205,7 @@ def get_fundamental_data(ticker, market_type):
                     {"label": "ROE (%)", "value": "N/A"},
                     {"label": "Dòng Tiền HĐKD", "value": "N/A"}
                 ],
-                "PE": 15.0, "ROE": 15.0, "PEG": 1.2, "Positive_Cashflow": True
+                "PE": 15.0, "ROE": 15.0, "PEG": 1.5, "Positive_Cashflow": True
             }
 def detect_market_regime_and_flow(df):
     df['MA10'] = df['Close'].rolling(10).mean()
@@ -256,12 +254,11 @@ def detect_market_regime_and_flow(df):
         regime_text, regime_code = "CHUYỂN PHA", "TRANSITION"
 
     smart_money_ok = (latest['OBV'] > latest['OBV_EMA20']) and (latest['MFI14'] > 45)
-    flow_text = f"Dòng tiền lớn VÀO MẠNH (MFI={latest['MFI14']:.1f})" if smart_money_ok else f"Dòng tiền yếu (MFI={latest['MFI14']:.1f})"
+    flow_text = f"Dòng tiền lớn VÀO MẠNH (MFI={latest['MFI14']:.1f})" if smart_money_ok else f"Dòng tiền yếu/rút ra (MFI={latest['MFI14']:.1f})"
 
     return df, regime_text, regime_code, round(adx_val, 1), round(latest['Ribbon_Width'] * 100, 2), flow_text
 
-
-def run_realistic_backtest(df, condition_series, rr_ratio, fee_pct, atr_mult=1.5):
+def run_realistic_backtest(df, condition_series, rr_ratio, fee_pct, atr_mult=1.5, direction="LONG"):
     wins, losses = 0, 0
     cond_list = condition_series.iloc[:-20].tolist()
     close_list = df['Close'].tolist()
@@ -276,18 +273,31 @@ def run_realistic_backtest(df, condition_series, rr_ratio, fee_pct, atr_mult=1.5
         atr = atr_list[idx]
         if pd.isna(atr) or atr <= 0:
             continue
-        sl_price = entry - (atr_mult * atr)
-        tp_price = entry + (atr_mult * atr * rr_ratio)
 
-        for step in range(1, 21):
-            if idx + step >= len(low_list):
-                break
-            if low_list[idx + step] <= sl_price:
-                losses += 1
-                break
-            if high_list[idx + step] >= tp_price:
-                wins += 1
-                break
+        if direction == "LONG":
+            sl_price = entry - (atr_mult * atr)
+            tp_price = entry + (atr_mult * atr * rr_ratio)
+            for step in range(1, 21):
+                if idx + step >= len(low_list):
+                    break
+                if low_list[idx + step] <= sl_price:
+                    losses += 1
+                    break
+                if high_list[idx + step] >= tp_price:
+                    wins += 1
+                    break
+        else:
+            sl_price = entry + (atr_mult * atr)
+            tp_price = entry - (atr_mult * atr * rr_ratio)
+            for step in range(1, 21):
+                if idx + step >= len(low_list):
+                    break
+                if high_list[idx + step] >= sl_price:
+                    losses += 1
+                    break
+                if low_list[idx + step] <= tp_price:
+                    wins += 1
+                    break
 
     total = wins + losses
     if total < 3:
@@ -298,7 +308,6 @@ def run_realistic_backtest(df, condition_series, rr_ratio, fee_pct, atr_mult=1.5
     fee_in_r = (fee_pct / avg_sl_pct) if avg_sl_pct > 0 else 0.05
     net_e = (win_rate * rr_ratio) - (loss_rate * 1.0) - fee_in_r
     return win_rate, loss_rate, net_e, total
-
 
 def _fetch_vn_fallback(ticker):
     end_ts = int(time.time())
@@ -312,10 +321,7 @@ def _fetch_vn_fallback(ticker):
         data = r1.get("data", [])
         if data:
             df = pd.DataFrame(data)
-            df.rename(columns={
-                "open": "Open", "high": "High", "low": "Low",
-                "close": "Close", "volume": "Volume"
-            }, inplace=True)
+            df.rename(columns={"open": "Open", "high": "High", "low": "Low", "close": "Close", "volume": "Volume"}, inplace=True)
             df.index = pd.to_datetime(df["tradingDate"])
             return df[["Open", "High", "Low", "Close", "Volume"]].astype(float)
     except Exception:
@@ -359,6 +365,7 @@ def fetch_and_analyze(ticker, market_type="US", open_tickers=None, atr_mult=1.5)
     df['EMA50'] = df['Close'].ewm(span=50).mean()
     df['EMA200'] = df['Close'].ewm(span=200).mean()
     df['BB_Lower'] = df['SMA20'] - 2 * df['Close'].rolling(20).std()
+    df['BB_Upper'] = df['SMA20'] + 2 * df['Close'].rolling(20).std()
     delta = df['Close'].diff()
     df['RSI'] = 100 - (100 / (1 + delta.clip(lower=0).rolling(14).mean() / (-delta.clip(upper=0)).rolling(14).mean()))
     df['Tenkan'] = (df['High'].rolling(9).max() + df['Low'].rolling(9).min()) / 2
@@ -366,7 +373,6 @@ def fetch_and_analyze(ticker, market_type="US", open_tickers=None, atr_mult=1.5)
     df['Span_A'] = ((df['Tenkan'] + df['Kijun']) / 2).shift(26)
     df['Span_B'] = ((df['High'].rolling(52).max() + df['Low'].rolling(52).min()) / 2).shift(26)
     df['Range_30'] = (df['High'].rolling(30).max() - df['Low'].rolling(30).min()) / df['Close']
-    df['Vol_MA20'] = df['Volume'].rolling(20).mean()
     df['Swing_H'] = df['High'].rolling(50).max()
     df['Swing_L'] = df['Low'].rolling(50).min()
     df['Fibo_50'] = df['Swing_H'] - 0.5 * (df['Swing_H'] - df['Swing_L'])
@@ -378,109 +384,153 @@ def fetch_and_analyze(ticker, market_type="US", open_tickers=None, atr_mult=1.5)
     corr_mult, corr_note = check_correlation_penalty(df, open_tickers, market_type)
 
     strategies = {
-        "Ichimoku Kinko Hyo (Vượt mây Kumo)": {
-            "type": "TREND",
+        "[LONG] Ichimoku Kinko Hyo (Vượt mây Kumo)": {
+            "dir": "LONG", "type": "TREND",
             "condition": (df['Close'] > df['Span_A']) & (df['Close'] > df['Span_B']) & (df['Tenkan'] > df['Kijun']),
             "rr": 2.3, "formula": "Giá trên mây Kumo + Tenkan > Kijun"
         },
-        "Phương pháp Wyckoff (Nền tích lũy & Dòng tiền)": {
-            "type": "TREND",
+        "[LONG] Phương pháp Wyckoff (Nền tích lũy)": {
+            "dir": "LONG", "type": "TREND",
             "condition": (df['Range_30'].shift(1) < 0.15) & (df['Close'] > df['High'].shift(1).rolling(20).max()) & (df['OBV'] > df['OBV_EMA20']),
             "rr": 2.7, "formula": "Nền nén <15% + Vượt đỉnh + OBV xác nhận"
         },
-        "Sóng Elliott (Hồi Fibo 50%-61.8% đón Sóng 3)": {
-            "type": "TREND",
+        "[LONG] Sóng Elliott (Hồi Fibo 50%-61.8%)": {
+            "dir": "LONG", "type": "TREND",
             "condition": (df['Close'] > df['EMA200']) & (df['Low'] <= df['Fibo_50']) & (df['Low'] >= df['Fibo_618']) & (df['Close'] > df['Open']),
             "rr": 2.8, "formula": "Xu hướng tăng + Chạm Fibo 0.5-0.618 bật tăng"
         },
-        "Trend Following (Hệ thống 6 đường MA & EMA200)": {
-            "type": "TREND",
+        "[LONG] Trend Following (6 đường MA & EMA200)": {
+            "dir": "LONG", "type": "TREND",
             "condition": (df['Close'] > df['EMA200']) & (df['EMA10'] > df['EMA20']) & (df['EMA20'] > df['EMA50']),
             "rr": 2.5, "formula": "Close > EMA200 & Dải MA10 > MA20 > EMA50"
         },
-        "Mean Reversion (Bollinger Bands + RSI Quá bán)": {
-            "type": "SIDEWAY",
+        "[LONG] Mean Reversion (Bollinger + RSI Quá bán)": {
+            "dir": "LONG", "type": "SIDEWAY",
             "condition": (df['Close'] < df['BB_Lower']) & (df['RSI'] < 32),
             "rr": 1.6, "formula": "Close < BB_Lower(20,2) & RSI < 32"
         },
-        "SMC Liquidity Sweep (Quét thanh khoản biên độ)": {
-            "type": "SIDEWAY",
+        "[LONG] SMC Liquidity Sweep (Quét đáy rút chân)": {
+            "dir": "LONG", "type": "SIDEWAY",
             "condition": (df['Low'] < df['Low'].shift(1).rolling(10).min()) & (df['Close'] > df['Open']) & (df['RSI'] < 42),
             "rr": 2.4, "formula": "Quét đáy 10 phiên + Đóng nến rút chân tăng"
         }
     }
 
-    if fundamentals:
-        strategies["Đầu tư Giá trị & Tăng trưởng (PEG + MFI)"] = {
-            "type": "ALL",
+    if market_type != "VN":
+        strategies["[SHORT] Trend Following (Gãy EMA200 & 6-MA)"] = {
+            "dir": "SHORT", "type": "DOWNTREND",
+            "condition": (df['Close'] < df['EMA200']) & (df['EMA10'] < df['EMA20']) & (df['EMA20'] < df['EMA50']),
+            "rr": 2.5, "formula": "Close < EMA200 & Dải MA10 < MA20 < EMA50"
+        }
+        strategies["[SHORT] Ichimoku Phá Đáy Mây Kumo"] = {
+            "dir": "SHORT", "type": "DOWNTREND",
+            "condition": (df['Close'] < df['Span_A']) & (df['Close'] < df['Span_B']) & (df['Tenkan'] < df['Kijun']),
+            "rr": 2.3, "formula": "Giá dưới mây Kumo + Tenkan < Kijun"
+        }
+        strategies["[SHORT] SMC Quét Đỉnh Thanh Khoản (Quá mua)"] = {
+            "dir": "SHORT", "type": "SIDEWAY",
+            "condition": (df['High'] > df['High'].shift(1).rolling(10).max()) & (df['Close'] < df['Open']) & (df['RSI'] > 65),
+            "rr": 2.4, "formula": "Quét đỉnh 10 phiên + Rút râu giảm & RSI > 65"
+        }
+
+    if fundamentals and fundamentals["PE"] > 0 and fundamentals["ROE"] > 0:
+        strategies["[LONG] Giá trị & Tăng trưởng (PEG + MFI)"] = {
+            "dir": "LONG", "type": "ALL",
             "condition": (df['MFI14'] > 50) & (df['Close'] > df['EMA200'] * 0.9),
             "rr": 2.2, "formula": f"PEG={fundamentals['PEG']}, ROE={fundamentals['ROE']}%, MFI > 50"
         }
 
     results = []
     for name, info in strategies.items():
-        bt = run_realistic_backtest(df, info["condition"], info["rr"], fee_pct, atr_mult)
+        bt = run_realistic_backtest(df, info["condition"], info["rr"], fee_pct, atr_mult, direction=info["dir"])
         if bt is None:
             continue
         win_rate, loss_rate, net_e, sample_count = bt
         regime_bonus = 0.0
-        if (regime_code == "SIDEWAY" and info["type"] == "SIDEWAY") or (regime_code == "UPTREND" and info["type"] == "TREND"):
+        if regime_code == "UPTREND" and info["dir"] == "LONG" and info["type"] == "TREND":
+            regime_bonus = 0.30
+        elif regime_code == "DOWNTREND" and info["dir"] == "SHORT" and info["type"] == "DOWNTREND":
+            regime_bonus = 0.35
+        elif regime_code == "SIDEWAY" and info["type"] == "SIDEWAY":
             regime_bonus = 0.25
-        elif regime_code == "SIDEWAY" and info["type"] == "TREND":
-            regime_bonus = -0.25
-
-        if fundamentals and "PEG" in name and fundamentals['PEG'] < 1.2:
-            regime_bonus += 0.2
+        elif (regime_code == "DOWNTREND" and info["dir"] == "LONG") or (regime_code == "UPTREND" and info["dir"] == "SHORT"):
+            regime_bonus = -0.35
 
         is_active_now = bool(info["condition"].tail(1).tolist().pop())
         results.append({
-            "Phương pháp": name,
-            "Mẫu kiểm thử": sample_count,
-            "Thắng thực tế (%)": round(win_rate * 100, 1),
-            "Thua thực tế (%)": round(loss_rate * 100, 1),
+            "Chiến lược": name,
+            "Chiều": info["dir"],
+            "Mẫu thử": sample_count,
+            "Thắng (%)": round(win_rate * 100, 1),
             "R:R": info["rr"],
-            "Kỳ vọng ròng (Sau phí)": round(net_e, 2),
+            "Kỳ vọng ròng": round(net_e, 2),
             "Điểm tương thích": round(net_e + regime_bonus, 2),
             "Công thức": info["formula"],
             "Trạng thái": "KÍCH HOẠT" if is_active_now else "Chờ tín hiệu"
         })
 
     top5_df = pd.DataFrame(results).sort_values(by="Điểm tương thích", ascending=False).head(5)
+    best_direction = top5_df.iloc[0]["Chiều"] if not top5_df.empty else "LONG"
+
     market_meta = {
         "regime_text": regime_text, "adx": adx_val, "ribbon_pct": ribbon_pct,
         "flow_text": flow_text, "news_alert": news_alert,
-        "corr_mult": corr_mult, "corr_note": corr_note
+        "corr_mult": corr_mult, "corr_note": corr_note,
+        "recommended_dir": best_direction
     }
     return top5_df, df, fundamentals, market_meta
-
-
-def calculate_position_size(df, market_type, ticker, capital, risk_pct, corr_mult=1.0, atr_mult=1.5):
+def calculate_position_size(df, market_type, ticker, capital, risk_pct, corr_mult=1.0, atr_mult=1.5, direction="LONG", current_daily_loss_pct=0.0):
     entry_price = float(df['Close'].tail(1).tolist().pop())
     atr = float(df['ATR14'].tail(1).tolist().pop())
     stop_distance = atr_mult * atr
-    stop_loss = entry_price - stop_distance
-    take_profit = entry_price + (2.0 * stop_distance)
 
-    effective_risk_pct = risk_pct * corr_mult
+    if direction == "SHORT":
+        stop_loss = entry_price + stop_distance
+        take_profit = entry_price - (2.0 * stop_distance)
+    else:
+        stop_loss = entry_price - stop_distance
+        take_profit = entry_price + (2.0 * stop_distance)
+
+    ftmo_max_daily = 3.5
+    remaining_budget = max(0.0, ftmo_max_daily - current_daily_loss_pct)
+    base_risk = risk_pct * corr_mult
+
+    if market_type == "FOREX" and base_risk > remaining_budget:
+        effective_risk_pct = remaining_budget
+        guard_msg = f"🚨 CHẠM TRẦN LỖ NGÀY FTMO! Đã bóp rủi ro từ {base_risk:.2f}% xuống {effective_risk_pct:.2f}% (Tổng lỗ ngày giữ ở mức 3.5%)."
+        guard_status = "DANGER"
+    elif market_type == "FOREX" and (current_daily_loss_pct + base_risk) >= 2.5:
+        effective_risk_pct = base_risk
+        guard_msg = f"⚠️ CẢNH BÁO FTMO: Tổng rủi ro trong ngày sẽ đạt {current_daily_loss_pct + base_risk:.2f}% / 3.5% giới hạn an toàn."
+        guard_status = "WARNING"
+    else:
+        effective_risk_pct = base_risk
+        guard_msg = f"✅ AN TOÀN FTMO: Tổng rủi ro ngày {current_daily_loss_pct + effective_risk_pct:.2f}% (Dưới ngưỡng 3.5%)."
+        guard_status = "SAFE"
+
     risk_amount = capital * (effective_risk_pct / 100.0)
 
     if market_type == "VN":
         price_vnd = entry_price * 1000 if entry_price < 1000 else entry_price
         sl_vnd = stop_loss * 1000 if stop_loss < 1000 else stop_loss
         tp_vnd = take_profit * 1000 if take_profit < 1000 else take_profit
-        dist_vnd = price_vnd - sl_vnd
+        dist_vnd = abs(price_vnd - sl_vnd)
         shares = int((risk_amount / dist_vnd) // 100) * 100 if dist_vnd > 0 else 0
         return {
+            "direction": "MUA (LONG)",
             "entry": f"{price_vnd:,.0f} VND", "sl": f"{sl_vnd:,.0f} VND",
             "tp": f"{tp_vnd:,.0f} VND", "risk_money": f"{risk_amount:,.0f} VND ({effective_risk_pct:.2f}%)",
-            "size_text": f"{shares:,} cổ phiếu (Lô 100)"
+            "size_text": f"{shares:,} cổ phiếu (Lô 100)",
+            "guard_msg": "Áp dụng quản trị vốn chứng khoán cơ sở.", "guard_status": "SAFE"
         }
     elif market_type == "US":
         shares = int(risk_amount / stop_distance) if stop_distance > 0 else 0
         return {
+            "direction": "MUA (LONG)" if direction == "LONG" else "BÁN KHỐNG (SHORT)",
             "entry": f"${entry_price:,.2f}", "sl": f"${stop_loss:,.2f}",
             "tp": f"${take_profit:,.2f}", "risk_money": f"${risk_amount:,.2f} ({effective_risk_pct:.2f}%)",
-            "size_text": f"{shares:,} cổ phiếu"
+            "size_text": f"{shares:,} cổ phiếu",
+            "guard_msg": guard_msg, "guard_status": guard_status
         }
     else:
         t_up = ticker.upper()
@@ -497,15 +547,17 @@ def calculate_position_size(df, market_type, ticker, capital, risk_pct, corr_mul
         if "JPY" in t_up:
             risk_per_lot = (stop_distance / entry_price) * contract_size
 
-        lots = max(round(risk_amount / risk_per_lot, 2), 0.01) if risk_per_lot > 0 else 0.01
+        lots = round(risk_amount / risk_per_lot, 2) if (risk_per_lot > 0 and risk_amount > 0) else 0.0
         decimals = 4 if contract_size == 100000 else 2
 
         return {
+            "direction": "MUA (LONG)" if direction == "LONG" else "BÁN KHỐNG (SHORT)",
             "entry": f"{entry_price:,.{decimals}f}",
             "sl": f"{stop_loss:,.{decimals}f}",
             "tp": f"{take_profit:,.{decimals}f}",
             "risk_money": f"${risk_amount:,.2f} ({effective_risk_pct:.2f}%)",
-            "size_text": f"{lots:.2f} Lots"
+            "size_text": f"{lots:.2f} Lots" if lots > 0 else "0.00 Lots (KHÓA LỆNH)",
+            "guard_msg": guard_msg, "guard_status": guard_status
         }
 
 def generate_report_text(ticker, market_type, top5_df, df, fundamentals, market_meta):
@@ -518,6 +570,7 @@ def generate_report_text(ticker, market_type, top5_df, df, fundamentals, market_
     prompt = f"""
     Bạn là Giám đốc Rủi ro & Chiến lược Định lượng của hệ thống SYSRAERIC. Xuất báo cáo thực chiến bằng tiếng Việt có dấu cho mã: {ticker} ({market_type}).
     - Trạng thái thị trường: {market_meta['regime_text']} (ADX={market_meta['adx']}, Nén 6-MA={market_meta['ribbon_pct']}%).
+    - Chiều ưu tiên đề xuất: {market_meta['recommended_dir']}.
     - Dòng tiền lớn: {market_meta['flow_text']}.
     - Cảnh báo vĩ mô: {market_meta['news_alert']}.
     - Tương quan danh mục: {market_meta['corr_note']}.
@@ -527,7 +580,7 @@ def generate_report_text(ticker, market_type, top5_df, df, fundamentals, market_
 
     Viết báo cáo ngắn gọn gồm 3 mục:
     1. Đánh giá Vĩ mô, Dòng tiền & Rủi ro Tương quan.
-    2. Chiến lược Top 1 & Lập luận công thức.
+    2. Chiến lược Top 1 ({market_meta['recommended_dir']}) & Lập luận công thức.
     3. Lý do loại các phương án còn lại.
     """
     res = client.models.generate_content(
@@ -535,4 +588,3 @@ def generate_report_text(ticker, market_type, top5_df, df, fundamentals, market_
         contents=prompt
     )
     return res.text
-
