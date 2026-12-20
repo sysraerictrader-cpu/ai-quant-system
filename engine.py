@@ -70,131 +70,74 @@ def get_fundamental_data(ticker, market_type):
         return None
 
     clean_ticker = ticker.replace(".VN", "").strip().upper()
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Accept": "application/json",
-        "Referer": "https://tcbs.com.vn"
+    yf_symbol = f"{clean_ticker}.VN" if market_type == "VN" else ticker
+
+    try:
+        info = yf.Ticker(yf_symbol).info or {}
+    except Exception:
+        info = {}
+
+    raw_sector = str(info.get("industry", "") or info.get("sector", ""))
+    pe = round(float(info["trailingPE"]), 2) if info.get("trailingPE") else None
+    pb = round(float(info["priceToBook"]), 2) if info.get("priceToBook") else None
+    roe = round(float(info["returnOnEquity"]) * 100, 1) if info.get("returnOnEquity") else None
+    eps_g = round(float(info["earningsGrowth"]) * 100, 1) if info.get("earningsGrowth") else None
+    debt_eq = round(float(info["debtToEquity"]) / 100, 2) if info.get("debtToEquity") else None
+    gross_margin = round(float(info["grossMargins"]) * 100, 1) if info.get("grossMargins") else None
+    ocf = info.get("operatingCashflow")
+
+    # Nhận diện nhóm ngành chuẩn xác cho cả mã VN và US
+    if "Bank" in raw_sector or clean_ticker in ["MBB", "VCB", "TCB", "BID", "CTG", "VPB", "ACB", "STB", "HDB", "VIB", "TPB", "SHB", "LPB", "MSB"]:
+        sector = "Ngân hàng"
+    elif "Capital Markets" in raw_sector or "Financial" in raw_sector or clean_ticker in ["MBS", "SSI", "VND", "HCM", "VCI", "SHS", "FTS", "BSI", "VIX"]:
+        sector = "Chứng khoán"
+    elif "Real Estate" in raw_sector or clean_ticker in ["VHM", "VIC", "NVL", "KDH", "NLG", "DIG", "DXG", "PDR", "KBC"]:
+        sector = "Bất động sản"
+    else:
+        sector = raw_sector if raw_sector else ("Cổ phiếu VN" if market_type == "VN" else "Cổ phiếu Mỹ")
+
+    peg_val = round(pe / eps_g, 2) if (pe and pe > 0 and eps_g and eps_g > 0) else None
+
+    if sector == "Ngân hàng":
+        metrics = [
+            {"label": "P/B (Chuẩn Bank)", "value": f"{pb}x" if pb else "N/A"},
+            {"label": "P/E", "value": f"{pe}x" if pe else "N/A"},
+            {"label": "ROE (%)", "value": f"{roe}%" if roe else "N/A"},
+            {"label": "Tăng trưởng LN", "value": f"{eps_g}%" if eps_g else "N/A"}
+        ]
+    elif sector == "Chứng khoán":
+        metrics = [
+            {"label": "P/B (Tài sản ròng)", "value": f"{pb}x" if pb else "N/A"},
+            {"label": "P/E", "value": f"{pe}x" if pe else "N/A"},
+            {"label": "ROE (%)", "value": f"{roe}%" if roe else "N/A"},
+            {"label": "Tăng trưởng LN", "value": f"{eps_g}%" if eps_g else "N/A"}
+        ]
+    elif sector == "Bất động sản":
+        metrics = [
+            {"label": "P/B", "value": f"{pb}x" if pb else "N/A"},
+            {"label": "Biên LN Gộp", "value": f"{gross_margin}%" if gross_margin else "N/A"},
+            {"label": "ROE (%)", "value": f"{roe}%" if roe else "N/A"},
+            {"label": "Nợ vay / VCSH", "value": f"{debt_eq}x" if debt_eq else "N/A"}
+        ]
+    else:
+        fourth_label = "Dòng Tiền HĐKD" if market_type == "US" else "Biên LN Gộp"
+        fourth_val = (("Dương" if ocf > 0 else "Âm") if ocf is not None else "N/A") if market_type == "US" else (f"{gross_margin}%" if gross_margin else "N/A")
+        metrics = [
+            {"label": "P/E", "value": f"{pe}x" if pe else "N/A"},
+            {"label": "PEG Ratio", "value": f"{peg_val}" if peg_val else "N/A"},
+            {"label": "ROE (%)", "value": f"{roe}%" if roe else "N/A"},
+            {"label": fourth_label, "value": fourth_val}
+        ]
+
+    return {
+        "sector": sector,
+        "metrics": metrics,
+        "PE": pe if (pe and pe > 0) else 15.0,
+        "ROE": roe if (roe and roe > 0) else 15.0,
+        "PEG": peg_val or 1.5,
+        "Positive_Cashflow": (ocf > 0) if ocf is not None else True
     }
 
-    if market_type == "VN":
-        sector = "Doanh nghiệp / Sản xuất"
-        tcbs_base = "https://apipubaws." + "tcbs.com.vn/tcanalysis/v1"
-
-        # 1. Tự động nhận diện nhóm ngành từ TCBS Overview
-        try:
-            ov_url = f"{tcbs_base}/ticker/{clean_ticker}/overview"
-            ov_res = requests.get(ov_url, headers=headers, timeout=6).json()
-            raw_sector = ov_res.get("industry", "") or ov_res.get("sector", "")
-            if "Ngân hàng" in raw_sector:
-                sector = "Ngân hàng"
-            elif "Dịch vụ tài chính" in raw_sector or "Chứng khoán" in raw_sector:
-                sector = "Chứng khoán"
-            elif "Bất động sản" in raw_sector:
-                sector = "Bất động sản"
-            elif raw_sector:
-                sector = raw_sector
-        except Exception:
-            pass
-
-        pe, pb, roe, debt_eq, eps_g, gross_margin = None, None, None, None, None, None
-
-        # 2. Lấy chỉ số tài chính thực tế mới nhất từ TCBS Financial Ratio
-        try:
-            fin_url = f"{tcbs_base}/finance/{clean_ticker}/financialratio?yearly=0&isAll=false"
-            fin_res = requests.get(fin_url, headers=headers, timeout=8).json()
-            if isinstance(fin_res, list) and len(fin_res) > 0:
-                latest = fin_res[0]
-                if latest.get("priceToEarning") is not None:
-                    pe = round(float(latest["priceToEarning"]), 2)
-                if latest.get("priceToBook") is not None:
-                    pb = round(float(latest["priceToBook"]), 2)
-                if latest.get("roe") is not None:
-                    roe = round(float(latest["roe"]) * 100, 1)
-                if latest.get("debtOnEquity") is not None:
-                    debt_eq = round(float(latest["debtOnEquity"]), 2)
-                if latest.get("grossProfitMargin") is not None:
-                    gross_margin = round(float(latest["grossProfitMargin"]) * 100, 1)
-                if latest.get("earningPerShareChange") is not None:
-                    eps_g = round(float(latest["earningPerShareChange"]) * 100, 1)
-        except Exception:
-            pass
-
-        peg_val = round(pe / eps_g, 2) if (pe and pe > 0 and eps_g and eps_g > 0) else None
-
-        if sector == "Ngân hàng":
-            metrics = [
-                {"label": "P/B (Chuẩn Bank)", "value": f"{pb}x" if pb else "N/A"},
-                {"label": "P/E", "value": f"{pe}x" if pe else "N/A"},
-                {"label": "ROE (%)", "value": f"{roe}%" if roe else "N/A"},
-                {"label": "Đòn bẩy (Nợ/VCSH)", "value": f"{debt_eq}x" if debt_eq else "N/A"}
-            ]
-        elif sector == "Chứng khoán":
-            metrics = [
-                {"label": "P/B (Tài sản ròng)", "value": f"{pb}x" if pb else "N/A"},
-                {"label": "P/E", "value": f"{pe}x" if pe else "N/A"},
-                {"label": "ROE (%)", "value": f"{roe}%" if roe else "N/A"},
-                {"label": "Tăng trưởng LN", "value": f"{eps_g}%" if eps_g else "N/A"}
-            ]
-        elif sector == "Bất động sản":
-            metrics = [
-                {"label": "P/B", "value": f"{pb}x" if pb else "N/A"},
-                {"label": "Biên LN Gộp", "value": f"{gross_margin}%" if gross_margin else "N/A"},
-                {"label": "ROE (%)", "value": f"{roe}%" if roe else "N/A"},
-                {"label": "Nợ vay / VCSH", "value": f"{debt_eq}x" if debt_eq else "N/A"}
-            ]
-        else:
-            metrics = [
-                {"label": "P/E", "value": f"{pe}x" if pe else "N/A"},
-                {"label": "PEG Ratio", "value": f"{peg_val}" if peg_val else "N/A"},
-                {"label": "ROE (%)", "value": f"{roe}%" if roe else "N/A"},
-                {"label": "Biên LN Gộp", "value": f"{gross_margin}%" if gross_margin else "N/A"}
-            ]
-
-        return {
-            "sector": sector,
-            "metrics": metrics,
-            "PE": pe if (pe and pe > 0) else 15.0,
-            "ROE": roe if (roe and roe > 0) else 15.0,
-            "PEG": peg_val or 1.5,
-            "Positive_Cashflow": True
-        }
-
-    # Xử lý cho thị trường Mỹ / Quốc tế (US)
-    else:
-        try:
-            info = yf.Ticker(ticker).info
-            pe = round(info.get('trailingPE'), 2) if info.get('trailingPE') else None
-            roe = round(info.get('returnOnEquity') * 100, 1) if info.get('returnOnEquity') else None
-            eps_g = round(info.get('earningsGrowth') * 100, 1) if info.get('earningsGrowth') else None
-            ocf = info.get('operatingCashflow')
-            peg_val = round(pe / eps_g, 2) if (pe and pe > 0 and eps_g and eps_g > 0) else None
-            sector_us = info.get('sector', 'Cổ phiếu Mỹ')
-
-            metrics = [
-                {"label": "P/E", "value": f"{pe}x" if pe else "N/A"},
-                {"label": "PEG Ratio", "value": f"{peg_val}" if peg_val else "N/A"},
-                {"label": "ROE (%)", "value": f"{roe}%" if roe else "N/A"},
-                {"label": "Dòng Tiền HĐKD", "value": ("Dương" if ocf > 0 else "Âm") if ocf is not None else "N/A"}
-            ]
-            return {
-                "sector": sector_us,
-                "metrics": metrics,
-                "PE": pe if (pe and pe > 0) else 15.0,
-                "ROE": roe if (roe and roe > 0) else 15.0,
-                "PEG": peg_val or 1.5,
-                "Positive_Cashflow": (ocf > 0) if ocf is not None else True
-            }
-        except Exception:
-            return {
-                "sector": "Cổ phiếu Mỹ",
-                "metrics": [
-                    {"label": "P/E", "value": "N/A"},
-                    {"label": "PEG Ratio", "value": "N/A"},
-                    {"label": "ROE (%)", "value": "N/A"},
-                    {"label": "Dòng Tiền HĐKD", "value": "N/A"}
-                ],
-                "PE": 15.0, "ROE": 15.0, "PEG": 1.5, "Positive_Cashflow": True
-            }
 def detect_market_regime_and_flow(df):
     df['MA10'] = df['Close'].rolling(10).mean()
     df['SMA10'] = df['Close'].rolling(10).mean()
