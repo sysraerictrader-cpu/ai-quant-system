@@ -70,67 +70,54 @@ def get_fundamental_data(ticker, market_type):
         return None
 
     clean_ticker = ticker.replace(".VN", "").strip().upper()
-    headers = {"User-Agent": "Mozilla/5.0"}
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        "Accept": "application/json",
+        "Referer": "https://tcbs.com.vn"
+    }
 
     if market_type == "VN":
         sector = "Doanh nghiệp / Sản xuất"
-        finfo_base = "https://finfo-api." + "vndirect.com.vn/v4"
+        tcbs_base = "https://apipubaws." + "tcbs.com.vn/tcanalysis/v1"
 
+        # 1. Tự động nhận diện nhóm ngành từ TCBS Overview
         try:
-            info_url = f"{finfo_base}/stocks?q=code:{clean_ticker}"
-            info_res = requests.get(info_url, headers=headers, timeout=6).json()
-            stock_list = info_res.get("data", [])
-            if stock_list:
-                raw_sector = stock_list[0].get("industryName") or stock_list[0].get("sectorName") or ""
-                if "Ngân hàng" in raw_sector:
-                    sector = "Ngân hàng"
-                elif "Dịch vụ tài chính" in raw_sector or "Chứng khoán" in raw_sector:
-                    sector = "Chứng khoán"
-                elif "Bất động sản" in raw_sector:
-                    sector = "Bất động sản"
-                elif raw_sector:
-                    sector = raw_sector
+            ov_url = f"{tcbs_base}/ticker/{clean_ticker}/overview"
+            ov_res = requests.get(ov_url, headers=headers, timeout=6).json()
+            raw_sector = ov_res.get("industry", "") or ov_res.get("sector", "")
+            if "Ngân hàng" in raw_sector:
+                sector = "Ngân hàng"
+            elif "Dịch vụ tài chính" in raw_sector or "Chứng khoán" in raw_sector:
+                sector = "Chứng khoán"
+            elif "Bất động sản" in raw_sector:
+                sector = "Bất động sản"
+            elif raw_sector:
+                sector = raw_sector
         except Exception:
             pass
 
         pe, pb, roe, debt_eq, eps_g, gross_margin = None, None, None, None, None, None
 
+        # 2. Lấy chỉ số tài chính thực tế mới nhất từ TCBS Financial Ratio
         try:
-            ratio_codes = "PRICE_TO_EARNINGS,PRICE_TO_BOOK,ROAE_TR_AVG5Q,DEBT_TO_EQUITY,GROSS_MARGIN_TR,NET_INCOME_GROWTH_YOY"
-            vnd_url = f"{finfo_base}/ratios/latest?filter=code:{clean_ticker}&where=ratioCode:{ratio_codes}"
-            resp = requests.get(vnd_url, headers=headers, timeout=8).json()
-            data_list = resp.get("data", [])
-
-            ratios = {item["ratioCode"]: item["value"] for item in data_list if item.get("value") is not None}
-            if ratios:
-                pe = round(float(ratios["PRICE_TO_EARNINGS"]), 2) if "PRICE_TO_EARNINGS" in ratios else None
-                pb = round(float(ratios["PRICE_TO_BOOK"]), 2) if "PRICE_TO_BOOK" in ratios else None
-                roe = round(float(ratios["ROAE_TR_AVG5Q"]) * 100, 1) if "ROAE_TR_AVG5Q" in ratios else None
-                debt_eq = round(float(ratios["DEBT_TO_EQUITY"]), 2) if "DEBT_TO_EQUITY" in ratios else None
-                gross_margin = round(float(ratios["GROSS_MARGIN_TR"]) * 100, 1) if "GROSS_MARGIN_TR" in ratios else None
-                eps_g = round(float(ratios["NET_INCOME_GROWTH_YOY"]) * 100, 1) if "NET_INCOME_GROWTH_YOY" in ratios else None
+            fin_url = f"{tcbs_base}/finance/{clean_ticker}/financialratio?yearly=0&isAll=false"
+            fin_res = requests.get(fin_url, headers=headers, timeout=8).json()
+            if isinstance(fin_res, list) and len(fin_res) > 0:
+                latest = fin_res[0]
+                if latest.get("priceToEarning") is not None:
+                    pe = round(float(latest["priceToEarning"]), 2)
+                if latest.get("priceToBook") is not None:
+                    pb = round(float(latest["priceToBook"]), 2)
+                if latest.get("roe") is not None:
+                    roe = round(float(latest["roe"]) * 100, 1)
+                if latest.get("debtOnEquity") is not None:
+                    debt_eq = round(float(latest["debtOnEquity"]), 2)
+                if latest.get("grossProfitMargin") is not None:
+                    gross_margin = round(float(latest["grossProfitMargin"]) * 100, 1)
+                if latest.get("earningPerShareChange") is not None:
+                    eps_g = round(float(latest["earningPerShareChange"]) * 100, 1)
         except Exception:
             pass
-
-        if pe is None or roe is None:
-            try:
-                from vnstock import Vnstock
-                stock = Vnstock().stock(symbol=clean_ticker, source='VCI')
-                ratio_df = stock.finance.ratio(period='quarter', lang='vi')
-                if not ratio_df.empty:
-                    if isinstance(ratio_df.columns, pd.MultiIndex):
-                        ratio_df.columns = ['_'.join(col).strip() for col in ratio_df.columns.values]
-                    first_row = ratio_df.iloc[0].to_dict()
-                    for k, v in first_row.items():
-                        if "P/E" in str(k) and pe is None and pd.notna(v):
-                            pe = round(float(v), 2)
-                        elif "P/B" in str(k) and pb is None and pd.notna(v):
-                            pb = round(float(v), 2)
-                        elif "ROE" in str(k) and roe is None and pd.notna(v):
-                            val = float(v)
-                            roe = round(val * 100 if val < 1 else val, 1)
-            except Exception:
-                pass
 
         peg_val = round(pe / eps_g, 2) if (pe and pe > 0 and eps_g and eps_g > 0) else None
 
@@ -172,6 +159,7 @@ def get_fundamental_data(ticker, market_type):
             "Positive_Cashflow": True
         }
 
+    # Xử lý cho thị trường Mỹ / Quốc tế (US)
     else:
         try:
             info = yf.Ticker(ticker).info
