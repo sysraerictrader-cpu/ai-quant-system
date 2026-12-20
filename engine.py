@@ -508,7 +508,6 @@ def calculate_position_size(df, market_type, ticker, capital, risk_pct, corr_mul
             "size_text": f"{lots:.2f} Lots"
         }
 
-
 def generate_report_text(ticker, market_type, top5_df, df, fundamentals, market_meta):
     if fundamentals and "metrics" in fundamentals:
         m_str = ", ".join([f"{m['label']}={m['value']}" for m in fundamentals["metrics"]])
@@ -517,7 +516,7 @@ def generate_report_text(ticker, market_type, top5_df, df, fundamentals, market_
         fund_text = "Tài sản Forex/Hàng hóa/Crypto."
 
     prompt = f"""
-    Bạn là Giám đốc Rủi ro & Chiến lược Định lượng. Xuất báo cáo thực chiến bằng tiếng Việt có dấu cho mã: {ticker} ({market_type}).
+    Bạn là Giám đốc Rủi ro & Chiến lược Định lượng của hệ thống SYSRAERIC. Xuất báo cáo thực chiến bằng tiếng Việt có dấu cho mã: {ticker} ({market_type}).
     - Trạng thái thị trường: {market_meta['regime_text']} (ADX={market_meta['adx']}, Nén 6-MA={market_meta['ribbon_pct']}%).
     - Dòng tiền lớn: {market_meta['flow_text']}.
     - Cảnh báo vĩ mô: {market_meta['news_alert']}.
@@ -536,3 +535,4 @@ def generate_report_text(ticker, market_type, top5_df, df, fundamentals, market_
         contents=prompt
     )
     return res.text
+
