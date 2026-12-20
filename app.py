@@ -151,11 +151,13 @@ if st.session_state.analysis_result:
     if top1_score <= 0:
         st.subheader("🎯 KẾ HOẠCH VÀO LỆNH: ⛔ ĐỨNG NGOÀI QUAN SÁT")
         st.error(f"🚫 KHÓA GIẢI NGÂN: Chiến lược Top 1 có Điểm tương thích âm ({top1_score}). Bối cảnh thị trường hiện tại bất lợi cho chiều {pos['direction']}, rủi ro cao.")
-        display_size = "0 cổ phiếu / 0.00 Lots (KHÓA)"
+        display_size = "0 (KHÓA)"
     elif top1_status != "KÍCH HOẠT":
         st.subheader(f"🎯 KẾ HOẠCH VÀO LỆNH: ⏳ CHỜ TÍN HIỆU ({pos['direction']})")
         st.warning(f"⚠️ CHƯA ĐẠT ĐIỂM MUA/BÁN: Chiến lược Top 1 ({top1_row['Chiến lược']}) đang ở trạng thái '{top1_status}'. Chỉ đặt lệnh chờ, chưa vào tiền ngay.")
-        display_size = f"Dự kiến: {pos['size_text']} (Chờ kích hoạt)"
+        # Rút gọn chữ: chỉ lấy số cổ phiếu/lot (bỏ chữ "Dự kiến:" và "(Lô 100)")
+        short_size = pos["size_text"].replace(" (Lô 100)", "")
+        display_size = f"{short_size} (Chờ)"
     else:
         st.subheader(f"🎯 KẾ HOẠCH VÀO LỆNH: ✅ {pos['direction']} (ĐÃ KÍCH HOẠT)")
         if pos["guard_status"] == "DANGER":
@@ -164,14 +166,20 @@ if st.session_state.analysis_result:
             st.warning(pos["guard_msg"])
         else:
             st.success(pos["guard_msg"])
-        display_size = pos["size_text"]
+        display_size = pos["size_text"].replace(" (Lô 100)", "")
+
+    # Tách phần trăm rủi ro lên tiêu đề cột để số tiền bên dưới gọn đẹp 100%
+    risk_parts = pos["risk_money"].split(" (")
+    risk_val_short = risk_parts[0]
+    risk_pct_label = f"Rủi ro ({risk_parts[1]}" if len(risk_parts) > 1 else "Rủi ro tối đa"
 
     p1, p2, p3, p4, p5 = st.columns(5)
     p1.metric("Giá hiện tại (Entry)", pos["entry"])
     p2.metric("Điểm cắt lỗ (SL)", pos["sl"])
     p3.metric("Chốt lời mục tiêu (TP)", pos["tp"])
-    p4.metric("Rủi ro tối đa", pos["risk_money"])
+    p4.metric(risk_pct_label, risk_val_short)
     p5.metric("Khối lượng chuẩn", display_size)
+
 
 
     # 4. Biểu đồ kỹ thuật với hệ thống 6 đường MA
