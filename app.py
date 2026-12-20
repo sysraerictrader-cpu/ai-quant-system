@@ -141,22 +141,38 @@ if st.session_state.analysis_result:
         for idx, m in enumerate(fund["metrics"]):
             f_cols[idx].metric(label=m["label"], value=m["value"])
 
-    # 3. Lá chắn FTMO & Kế hoạch vào lệnh 2 chiều
+        # 3. Lá chắn FTMO & Kế hoạch vào lệnh 2 chiều (Kèm khóa an toàn)
     st.divider()
-    st.subheader(f"🎯 KẾ HOẠCH VÀO LỆNH: {pos['direction']}")
-    if pos["guard_status"] == "DANGER":
-        st.error(pos["guard_msg"])
-    elif pos["guard_status"] == "WARNING":
-        st.warning(pos["guard_msg"])
+    top1_row = res["top5_df"].iloc[0] if not res["top5_df"].empty else None
+    top1_score = float(top1_row["Điểm tương thích"]) if top1_row is not None else -1.0
+    top1_status = str(top1_row["Trạng thái"]) if top1_row is not None else "Chờ tín hiệu"
+
+    # Kiểm tra điều kiện an toàn trước khi cho phép giải ngân
+    if top1_score <= 0:
+        st.subheader("🎯 KẾ HOẠCH VÀO LỆNH: ⛔ ĐỨNG NGOÀI QUAN SÁT")
+        st.error(f"🚫 KHÓA GIẢI NGÂN: Chiến lược Top 1 có Điểm tương thích âm ({top1_score}). Bối cảnh thị trường hiện tại bất lợi cho chiều {pos['direction']}, rủi ro cao.")
+        display_size = "0 cổ phiếu / 0.00 Lots (KHÓA)"
+    elif top1_status != "KÍCH HOẠT":
+        st.subheader(f"🎯 KẾ HOẠCH VÀO LỆNH: ⏳ CHỜ TÍN HIỆU ({pos['direction']})")
+        st.warning(f"⚠️ CHƯA ĐẠT ĐIỂM MUA/BÁN: Chiến lược Top 1 ({top1_row['Chiến lược']}) đang ở trạng thái '{top1_status}'. Chỉ đặt lệnh chờ, chưa vào tiền ngay.")
+        display_size = f"Dự kiến: {pos['size_text']} (Chờ kích hoạt)"
     else:
-        st.success(pos["guard_msg"])
+        st.subheader(f"🎯 KẾ HOẠCH VÀO LỆNH: ✅ {pos['direction']} (ĐÃ KÍCH HOẠT)")
+        if pos["guard_status"] == "DANGER":
+            st.error(pos["guard_msg"])
+        elif pos["guard_status"] == "WARNING":
+            st.warning(pos["guard_msg"])
+        else:
+            st.success(pos["guard_msg"])
+        display_size = pos["size_text"]
 
     p1, p2, p3, p4, p5 = st.columns(5)
     p1.metric("Giá hiện tại (Entry)", pos["entry"])
     p2.metric("Điểm cắt lỗ (SL)", pos["sl"])
     p3.metric("Chốt lời mục tiêu (TP)", pos["tp"])
     p4.metric("Rủi ro tối đa", pos["risk_money"])
-    p5.metric("Khối lượng chuẩn", pos["size_text"])
+    p5.metric("Khối lượng chuẩn", display_size)
+
 
     # 4. Biểu đồ kỹ thuật với hệ thống 6 đường MA
     st.divider()
