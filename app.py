@@ -5,7 +5,6 @@ from engine import fetch_and_analyze, calculate_position_size, generate_report_t
 st.set_page_config(page_title="Hệ Thống Phân Tích Định Lượng SYSRAERIC", layout="wide")
 st.title("📊 HỆ THỐNG PHÂN TÍCH ĐỊNH LƯỢNG & QUẢN TRỊ RỦI RO SYSRAERIC")
 
-# --- THANH BÊN (SIDEBAR) CẤU HÌNH NHANH ---
 with st.sidebar:
     st.header("⚙️ Cấu Hình Giao Dịch")
     market_type = st.selectbox(
@@ -34,13 +33,32 @@ with st.sidebar:
             ticker = st.text_input("Nhập ký hiệu mã Yahoo Finance:", value="GC=F").strip().upper()
         else:
             ticker = quick_assets[selected_label]
+
+        trade_dir_choice = st.radio(
+            "3. Chiều Giao Dịch Ưu Tiên",
+            options=["AUTO", "LONG", "SHORT"],
+            format_func=lambda x: {
+                "AUTO": "🤖 Tự động (Theo Top 1)",
+                "LONG": "📈 Mua (LONG)",
+                "SHORT": "📉 Bán khống (SHORT)"
+            }[x]
+        )
     elif market_type == "VN":
         ticker = st.text_input("2. Nhập Mã Cổ Phiếu VN (VD: MBB, MBS, FPT):", value="MBB").strip().upper()
+        trade_dir_choice = "LONG"
     else:
         ticker = st.text_input("2. Nhập Mã Cổ Phiếu Mỹ (VD: NVDA, AAPL):", value="NVDA").strip().upper()
-
+        trade_dir_choice = st.radio(
+            "3. Chiều Giao Dịch Ưu Tiên",
+            options=["AUTO", "LONG", "SHORT"],
+            format_func=lambda x: {
+                "AUTO": "🤖 Tự động (Theo Top 1)",
+                "LONG": "📈 Mua (LONG)",
+                "SHORT": "📉 Bán khống (SHORT)"
+            }[x]
+        )
     st.divider()
-    st.subheader("🛡️ Quản Trị Vốn & Rủi Ro")
+    st.subheader("🛡️ Quản Trị Vốn & Lá Chắn FTMO")
     default_cap = 100000000 if market_type == "VN" else 10000
     cap_label = "Vốn đầu tư (VND)" if market_type == "VN" else "Vốn tài khoản ($ USD)"
     capital = st.number_input(cap_label, min_value=100, value=default_cap, step=1000)
@@ -48,16 +66,25 @@ with st.sidebar:
     risk_pct = st.slider("Rủi ro tối đa mỗi lệnh (%)", min_value=0.25, max_value=3.0, value=1.0, step=0.25)
     atr_mult = st.slider("Hệ số cắt lỗ ATR (SL = ATR x Hệ số)", min_value=1.0, max_value=3.0, value=1.5, step=0.1)
 
+    if market_type == "FOREX":
+        daily_loss_used = st.number_input(
+            "Lỗ / Rủi ro đã dùng trong ngày (%):",
+            min_value=0.0, max_value=5.0, value=0.0, step=0.25,
+            help="FTMO giới hạn lỗ ngày 5%. SYSRAERIC tự khóa ở ngưỡng an toàn 3.5%."
+        )
+    else:
+        daily_loss_used = 0.0
+
     open_pos_raw = st.text_input("Các mã đang mở lệnh (cách nhau dấu phẩy):", value="")
     open_tickers = [x.strip().upper() for x in open_pos_raw.split(",") if x.strip()]
 
     run_btn = st.button("🚀 CHẠY PHÂN TÍCH NGAY", type="primary", use_container_width=True)
-# --- LƯU TRỮ TRẠNG THÁI ĐỂ KHÔNG BỊ MẤT DỮ LIỆU KHI BẤM NÚT ---
+
 if "analysis_result" not in st.session_state:
     st.session_state.analysis_result = None
 
 if run_btn and ticker:
-    with st.spinner(f"SYSRAERIC đang tải dữ liệu thực tế & kiểm thử chiến lược cho {ticker}..."):
+    with st.spinner(f"SYSRAERIC đang tải dữ liệu thực tế & kiểm thử 2 chiều cho {ticker}..."):
         try:
             top5_df, df, fundamentals, market_meta = fetch_and_analyze(
                 ticker=ticker,
@@ -65,6 +92,7 @@ if run_btn and ticker:
                 open_tickers=open_tickers,
                 atr_mult=atr_mult
             )
+            final_dir = market_meta["recommended_dir"] if trade_dir_choice == "AUTO" else trade_dir_choice
             pos_size = calculate_position_size(
                 df=df,
                 market_type=market_type,
@@ -72,7 +100,9 @@ if run_btn and ticker:
                 capital=capital,
                 risk_pct=risk_pct,
                 corr_mult=market_meta["corr_mult"],
-                atr_mult=atr_mult
+                atr_mult=atr_mult,
+                direction=final_dir,
+                current_daily_loss_pct=daily_loss_used
             )
             ai_report = generate_report_text(ticker, market_type, top5_df, df, fundamentals, market_meta)
 
@@ -88,8 +118,6 @@ if run_btn and ticker:
             }
         except Exception as e:
             st.error(f"Lỗi khi phân tích mã {ticker}: {e}")
-
-# --- HIỂN THỊ KẾT QUẢ PHÂN TÍCH ---
 if st.session_state.analysis_result:
     res = st.session_state.analysis_result
     tk = res["ticker"]
@@ -103,9 +131,9 @@ if st.session_state.analysis_result:
     c1, c2, c3 = st.columns(3)
     c1.info(f"**Trạng thái:** {meta['regime_text']} (ADX: {meta['adx']})")
     c2.info(f"**Dòng tiền lớn:** {meta['flow_text']}")
-    c3.warning(f"**Tin tức & Tương quan:** {meta['news_alert']}")
+    c3.warning(f"**Tin tức:** {meta['news_alert']}")
 
-    # 2. Định giá & Tài chính cơ bản theo từng nhóm ngành
+    # 2. Định giá & Tài chính cơ bản theo ngành
     if fund and "metrics" in fund:
         st.divider()
         st.subheader(f"🏢 ĐỊNH GIÁ & TÀI CHÍNH CƠ BẢN: {tk} ({fund.get('sector', '')})")
@@ -113,9 +141,16 @@ if st.session_state.analysis_result:
         for idx, m in enumerate(fund["metrics"]):
             f_cols[idx].metric(label=m["label"], value=m["value"])
 
-    # 3. Quản trị vốn & Khối lượng vào lệnh chuẩn xác
+    # 3. Lá chắn FTMO & Kế hoạch vào lệnh 2 chiều
     st.divider()
-    st.subheader("🎯 KẾ HOẠCH VÀO LỆNH & QUẢN TRỊ RỦI RO")
+    st.subheader(f"🎯 KẾ HOẠCH VÀO LỆNH: {pos['direction']}")
+    if pos["guard_status"] == "DANGER":
+        st.error(pos["guard_msg"])
+    elif pos["guard_status"] == "WARNING":
+        st.warning(pos["guard_msg"])
+    else:
+        st.success(pos["guard_msg"])
+
     p1, p2, p3, p4, p5 = st.columns(5)
     p1.metric("Giá hiện tại (Entry)", pos["entry"])
     p2.metric("Điểm cắt lỗ (SL)", pos["sl"])
@@ -144,14 +179,12 @@ if st.session_state.analysis_result:
     fig.update_layout(height=480, xaxis_rangeslider_visible=False, template="plotly_dark")
     st.plotly_chart(fig, use_container_width=True)
 
-    # 5. Bảng xếp hạng Top 5 chiến lược Backtest thực tế
+    # 5. Bảng xếp hạng Top 5 chiến lược Backtest 2 chiều
     st.divider()
-    st.subheader("🏆 TOP 5 CHIẾN LƯỢC TƯƠNG THÍCH NHẤT (ĐÃ TRỪ PHÍ)")
+    st.subheader("🏆 TOP 5 CHIẾN LƯỢC TƯƠNG THÍCH NHẤT (LONG & SHORT)")
     st.dataframe(res["top5_df"], use_container_width=True, hide_index=True)
 
     # 6. Báo cáo nhận định mang thương hiệu SYSRAERIC
     st.divider()
     st.subheader("🤖 BÁO CÁO PHÂN TÍCH TỪ GIÁM ĐỐC RỦI RO SYSRAERIC")
     st.markdown(res["ai_report"])
-
-
