@@ -196,6 +196,15 @@ def run_realistic_backtest(df, condition_series, rr_ratio, fee_pct, atr_mult=1.5
     atr_list = df['ATR14'].tolist()
     low_list = df['Low'].tolist()
     high_list = df['High'].tolist()
+    dates_list = df.index.tolist()
+
+    avg_sl_pct = atr_mult * (df['ATR14'] / df['Close']).mean()
+    fee_in_r = (fee_pct / avg_sl_pct) if avg_sl_pct > 0 else 0.05
+
+    cum_r = 0.0
+    peak_r = 0.0
+    max_dd_r = 0.0
+    equity_history = [{"Ngày": dates_list[0], "Lợi nhuận (R)": 0.0}]
 
     for idx, is_sig in enumerate(cond_list):
         if not is_sig:
@@ -205,6 +214,9 @@ def run_realistic_backtest(df, condition_series, rr_ratio, fee_pct, atr_mult=1.5
         if pd.isna(atr) or atr <= 0:
             continue
 
+        outcome_r = 0.0
+        exit_date = dates_list[idx]
+
         if direction == "LONG":
             sl_price = entry - (atr_mult * atr)
             tp_price = entry + (atr_mult * atr * rr_ratio)
@@ -213,9 +225,13 @@ def run_realistic_backtest(df, condition_series, rr_ratio, fee_pct, atr_mult=1.5
                     break
                 if low_list[idx + step] <= sl_price:
                     losses += 1
+                    outcome_r = -1.0 - fee_in_r
+                    exit_date = dates_list[idx + step]
                     break
                 if high_list[idx + step] >= tp_price:
                     wins += 1
+                    outcome_r = rr_ratio - fee_in_r
+                    exit_date = dates_list[idx + step]
                     break
         else:
             sl_price = entry + (atr_mult * atr)
@@ -225,20 +241,31 @@ def run_realistic_backtest(df, condition_series, rr_ratio, fee_pct, atr_mult=1.5
                     break
                 if high_list[idx + step] >= sl_price:
                     losses += 1
+                    outcome_r = -1.0 - fee_in_r
+                    exit_date = dates_list[idx + step]
                     break
                 if low_list[idx + step] <= tp_price:
                     wins += 1
+                    outcome_r = rr_ratio - fee_in_r
+                    exit_date = dates_list[idx + step]
                     break
+
+        if outcome_r != 0.0:
+            cum_r += outcome_r
+            if cum_r > peak_r:
+                peak_r = cum_r
+            dd = peak_r - cum_r
+            if dd > max_dd_r:
+                max_dd_r = dd
+            equity_history.append({"Ngày": exit_date, "Lợi nhuận (R)": round(cum_r, 2)})
 
     total = wins + losses
     if total < 3:
         return None
     win_rate = wins / total
     loss_rate = 1 - win_rate
-    avg_sl_pct = atr_mult * (df['ATR14'] / df['Close']).mean()
-    fee_in_r = (fee_pct / avg_sl_pct) if avg_sl_pct > 0 else 0.05
     net_e = (win_rate * rr_ratio) - (loss_rate * 1.0) - fee_in_r
-    return win_rate, loss_rate, net_e, total
+    return win_rate, loss_rate, net_e, total, round(cum_r, 2), round(max_dd_r, 2), pd.DataFrame(equity_history)
 
 def _fetch_vn_fallback(ticker):
     end_ts = int(time.time())
@@ -371,12 +398,15 @@ def fetch_and_analyze(ticker, market_type="US", open_tickers=None, atr_mult=1.5)
             "rr": 2.2, "formula": f"PEG={fundamentals['PEG']}, ROE={fundamentals['ROE']}%, MFI > 50"
         }
 
-    results = []
+        results = []
+    equity_curves = {}
     for name, info in strategies.items():
         bt = run_realistic_backtest(df, info["condition"], info["rr"], fee_pct, atr_mult, direction=info["dir"])
         if bt is None:
             continue
-        win_rate, loss_rate, net_e, sample_count = bt
+        win_rate, loss_rate, net_e, sample_count, total_r, max_dd_r, eq_df = bt
+        equity_curves[name] = eq_df
+
         regime_bonus = 0.0
         if regime_code == "UPTREND" and info["dir"] == "LONG" and info["type"] == "TREND":
             regime_bonus = 0.30
@@ -394,22 +424,27 @@ def fetch_and_analyze(ticker, market_type="US", open_tickers=None, atr_mult=1.5)
             "Mẫu thử": sample_count,
             "Thắng (%)": round(win_rate * 100, 1),
             "R:R": info["rr"],
-            "Kỳ vọng ròng": round(net_e, 2),
+            "Kỳ vọng/Lệnh": round(net_e, 2),
+            "Tổng lãi 3N (R)": total_r,
+            "Max DD (R)": f"-{max_dd_r}R",
             "Điểm tương thích": round(net_e + regime_bonus, 2),
-            "Công thức": info["formula"],
             "Trạng thái": "KÍCH HOẠT" if is_active_now else "Chờ tín hiệu"
         })
 
     top5_df = pd.DataFrame(results).sort_values(by="Điểm tương thích", ascending=False).head(5)
+    best_strat_name = top5_df.iloc[0]["Chiến lược"] if not top5_df.empty else None
+    best_eq_df = equity_curves.get(best_strat_name, pd.DataFrame())
     best_direction = top5_df.iloc[0]["Chiều"] if not top5_df.empty else "LONG"
 
     market_meta = {
         "regime_text": regime_text, "adx": adx_val, "ribbon_pct": ribbon_pct,
         "flow_text": flow_text, "news_alert": news_alert,
         "corr_mult": corr_mult, "corr_note": corr_note,
-        "recommended_dir": best_direction
+        "recommended_dir": best_direction,
+        "best_eq_df": best_eq_df
     }
     return top5_df, df, fundamentals, market_meta
+
 def calculate_position_size(df, market_type, ticker, capital, risk_pct, corr_mult=1.0, atr_mult=1.5, direction="LONG", current_daily_loss_pct=0.0):
     entry_price = float(df['Close'].tail(1).tolist().pop())
     atr = float(df['ATR14'].tail(1).tolist().pop())
