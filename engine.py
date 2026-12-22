@@ -398,7 +398,7 @@ def fetch_and_analyze(ticker, market_type="US", open_tickers=None, atr_mult=1.5)
             "rr": 2.2, "formula": f"PEG={fundamentals['PEG']}, ROE={fundamentals['ROE']}%, MFI > 50"
         }
 
-        results = []
+    results = []
     equity_curves = {}
     for name, info in strategies.items():
         bt = run_realistic_backtest(df, info["condition"], info["rr"], fee_pct, atr_mult, direction=info["dir"])
@@ -428,6 +428,7 @@ def fetch_and_analyze(ticker, market_type="US", open_tickers=None, atr_mult=1.5)
             "Tổng lãi 3N (R)": total_r,
             "Max DD (R)": f"-{max_dd_r}R",
             "Điểm tương thích": round(net_e + regime_bonus, 2),
+            "Công thức": info["formula"],
             "Trạng thái": "KÍCH HOẠT" if is_active_now else "Chờ tín hiệu"
         })
 
