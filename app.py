@@ -203,10 +203,39 @@ if st.session_state.analysis_result:
     fig.update_layout(height=480, xaxis_rangeslider_visible=False, template="plotly_dark")
     st.plotly_chart(fig, use_container_width=True)
 
-    # 5. Bảng xếp hạng Top 5 chiến lược Backtest 2 chiều
+        # 5. Bảng xếp hạng Top 5 & Hiệu suất lợi nhuận 3 năm (Quy ra tiền)
     st.divider()
-    st.subheader("🏆 TOP 5 CHIẾN LƯỢC TƯƠNG THÍCH NHẤT (LONG & SHORT)")
+    st.subheader("🏆 TOP 5 CHIẾN LƯỢC TƯƠNG THÍCH NHẤT & HIỆU SUẤT 3 NĂM")
     st.dataframe(res["top5_df"], use_container_width=True, hide_index=True)
+
+    if not res["top5_df"].empty:
+        top1 = res["top5_df"].iloc[0]
+        total_r_val = float(top1["Tổng lãi 3N (R)"])
+        one_r_money = capital * (risk_pct / 100.0)
+        net_profit_money = total_r_val * one_r_money
+        currency_unit = "VND" if res["market_type"] == "VN" else "USD"
+
+        st.markdown(f"**📈 Đánh giá tổng quan 3 năm của Chiến lược Top 1 ({top1['Chiến lược']}):**")
+        s1, s2, s3, s4 = st.columns(4)
+        s1.metric("Tổng số lệnh (3 năm)", f"{top1['Mẫu thử']} lệnh")
+        s2.metric("Tổng Lãi/Lỗ (Đơn vị R)", f"{total_r_val:+.2f}R")
+        s3.metric("Lãi/Lỗ quy đổi (1R = 1 lệnh)", f"{net_profit_money:+,.0f} {currency_unit}")
+        s4.metric("Sụt giảm tối đa (Max DD)", str(top1["Max DD (R)"]))
+
+        eq_df = meta.get("best_eq_df")
+        if eq_df is not None and len(eq_df) > 1:
+            fig_eq = go.Figure()
+            fig_eq.add_trace(go.Scatter(
+                x=eq_df["Ngày"], y=eq_df["Lợi nhuận (R)"],
+                mode="lines+markers", name="Tăng trưởng vốn (R)",
+                line=dict(color="#00E676" if total_r_val >= 0 else "#FF5252", width=2)
+            ))
+            fig_eq.update_layout(
+                title="Đường Tăng Trưởng Lợi Nhuận Tích Lũy 3 Năm (Đơn vị: R)",
+                height=300, template="plotly_dark", margin=dict(t=40, b=20, l=20, r=20)
+            )
+            st.plotly_chart(fig_eq, use_container_width=True)
+
 
     # 6. Báo cáo nhận định mang thương hiệu SYSRAERIC
     st.divider()
